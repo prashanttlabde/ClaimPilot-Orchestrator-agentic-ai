@@ -50,7 +50,7 @@ export interface RunState {
   channel: string;
   claim_no: string;
   customer_message: string | null;
-  documents: Array<{ filename: string; mime: string; pages: number }>;
+  documents: Array<{ doc_id?: string; filename: string; mime: string; pages: number }>;
   plan: string[];
   cursor: number;
   flags: string[];
@@ -77,3 +77,16 @@ export interface StepResult {
 
 export const TERMINAL: RunStatus[] = ["completed", "failed", "quarantined"];
 export const STOPPING: RunStatus[] = ["awaiting_human", ...TERMINAL];
+
+export type DecisionAction = "approve" | "reject" | "request_info";
+
+export interface Recommendation { action: DecisionAction; payable_amount: number | null; reasons: string[]; confidence: number }
+export interface RuleCheck { rule: string; passed: boolean; detail: string; severity: "info" | "warn" | "block" }
+export interface ClaimChecks {
+  rules: RuleCheck[]; risk_score: number; red_flags: string[]; explanation: string;
+  eligible_amount: number | null; remaining_sum_insured: number | null; payable_amount: number | null;
+}
+export interface DecisionResponse { decision: { action: DecisionAction; overridden: boolean }; audit_id: number; status: RunStatus }
+export interface ReviewItem {
+  run_id: string; claim_no: string; scenario: string; created_at: string; recommendation: Recommendation | null; flags: string[];
+}

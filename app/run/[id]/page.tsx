@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { WorkflowCanvas } from "@/components/canvas/WorkflowCanvas";
 import { NodeInspector } from "@/components/inspector/NodeInspector";
 import { TokenBars } from "@/components/inspector/TokenBar";
+import { ReviewHost } from "@/components/review/ReviewHost";
 import { RunHeader } from "@/components/RunHeader";
 import { api } from "@/lib/api";
 import { modelMeters } from "@/lib/runView";
@@ -65,7 +66,8 @@ export default function RunPage() {
         </Banner>
       )}
       {run?.status === "awaiting_human" && (
-        <Banner tone="acc"><b>Waiting for claims officer.</b> Execution is paused here: nothing customer-facing is sent until a human decides.</Banner>
+        <Banner tone="acc"><b>Waiting for claims officer.</b> Execution is paused here: nothing customer-facing is sent until a human decides.{" "}
+          <button type="button" data-testid="open-review" className="ml-2 min-h-9 rounded-lg border border-acc bg-acc px-3 text-sm font-semibold text-white" onClick={() => useRunStore.getState().openReview()}>Open review</button></Banner>
       )}
       {run?.status === "quarantined" && (
         <Banner tone="red"><b>Quarantined at the Guard.</b> Injection-like text was detected, so no downstream model read this document.</Banner>
@@ -91,6 +93,7 @@ export default function RunPage() {
           </span>
         )) : <span className="rounded-full border border-rule bg-card px-2.5 py-0.5">No steps yet</span>}
       </div>
+      <ReviewHost />
     </>
   );
 }

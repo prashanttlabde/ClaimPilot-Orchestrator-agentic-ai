@@ -28,3 +28,9 @@ One line per decision not covered by the docs: date, decision, reason.
 - 2026-12-16 — Text-only calls to qwen (Claim Checker) fall back to gpt-oss-120b then -20b; calls with images still have no fallback. Reason: found live (two genuine 429s sent Claim Checker to needs_human). ARCHITECTURE §4's "no fallback" is about vision, which text models cannot do.
 - 2026-12-16 — Canvas edges follow real execution order (Doc Reader → RAG → Checker → Synth in sequence), not the prototype's parallel fan-out; no RouterNode (the prototype has none); layout is fixed (not draggable) so the demo always looks the same. Reset creates a fresh run (a run cannot be rewound). Under 900 px the inspector stacks below the canvas instead of a bottom sheet.
 - 2026-12-16 — Frontend: `@vitejs/plugin-react@4`, Next dev overlay "N" is dev-only. Scenario-card call counts are measured (A/B ≈ 10 calls, 4 models) rather than the doc's "≈ 8 · 5 models"; the fifth model (safeguard) arrives with M6.
+- M5: No `claims` row is written on a decision, because repeat demo runs would then look like duplicates of each other; the `decisions` row plus run state is the record.
+- M5: The officer PIN throttle (5 failures / 10 min / IP) is in memory, which is best effort on serverless; M8 adds the Neon-backed per-IP limit.
+- M5: Quarantined runs stay terminal and are not routed to a human review (ARCHITECTURE implies this); revisit if a "security review" queue is wanted.
+- M5: `officer` is the constant "claims_officer"; the demo has one shared PIN, not user accounts.
+- M5: An approved amount is capped at the deterministic computed payable (after deductible and sum insured), not the bill total.
+- M5: comms prompt bumped to 1.2 to force the ₹ sign (letters showed "$"; then "₹₹", so the placeholder carries the sign).

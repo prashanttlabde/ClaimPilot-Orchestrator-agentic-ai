@@ -56,6 +56,7 @@ def run(state: RunState, ctx: Ctx) -> NodeResult:
              "<PAYABLE_AMOUNT>": f"₹{(d.payable_amount or 0):,.0f}" if d else ""}
 
     def fill(t: str) -> str:
+        t = t.replace("₹<PAYABLE_AMOUNT>", "<PAYABLE_AMOUNT>")      # the placeholder already carries the ₹ sign
         for k, v in fills.items():
             t = t.replace(k, v)
         return unmask(t, state.pii_map)            # server-side unmask, only in the final letter

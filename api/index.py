@@ -13,14 +13,20 @@ from __future__ import annotations
 from datetime import date
 from typing import Any
 
+import hmac
+import os
 import re
+import time
+from typing import Literal
 
-from fastapi import Depends, FastAPI, HTTPException
+from dotenv import load_dotenv
+from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
 from api.agents.base import Ctx
 from api.graph import executor
+from api.graph.decision import DecisionError, record_decision
 from api.graph.scenarios import SAMPLE_DIR, SCENARIOS, build_run
 from api.graph.store import PgRunStore, RunBusy, RunNotFound
 from api.graph.workflow import GRAPH
@@ -42,6 +48,36 @@ def get_ctx() -> Ctx:
 class CreateRun(BaseModel):
     scenario: str
     message: str | None = None      # only honoured for scenario D (free-text support question)
+
+
+class DecisionBody(BaseModel):
+    action: Literal["approve", "reject", "request_info"]
+    note: str | None = None
+    payable_amount: float | None = None
+    pin: str
+
+
+# Demo officer gate: a shared PIN from DEMO_OFFICER_PIN (server-side only). It is a demo guard against
+# strangers on a public URL, not authentication; production would use SSO and roles. Failed attempts
+# are throttled per client IP (in memory: best effort on serverless, M8 adds the Neon-backed limit).
+_FAILS: dict[str, list[float]] = {}
+MAX_FAILS, FAIL_WINDOW_S = 5, 600
+
+
+def check_officer_pin(request: Request, pin: str) -> None:
+    load_dotenv(".env.local")
+    expected = os.environ.get("DEMO_OFFICER_PIN", "")
+    if not expected:
+        raise HTTPException(503, "Officer PIN is not configured on the server.")
+    ip = request.client.host if request.client else "unknown"
+    now = time.monotonic()
+    recent = [t for t in _FAILS.get(ip, []) if now - t < FAIL_WINDOW_S]
+    if len(recent) >= MAX_FAILS:
+        raise HTTPException(429, "Too many wrong PIN attempts. Try again in a few minutes.")
+    if not hmac.compare_digest(pin.encode(), expected.encode()):
+        _FAILS[ip] = recent + [now]
+        raise HTTPException(401, "Wrong officer PIN.")
+    _FAILS.pop(ip, None)
 
 
 @app.get("/api/py/health")
@@ -93,3 +129,33 @@ def sample_file(filename: str) -> FileResponse:
     if not re.fullmatch(r"[a-z_]+\.(png|pdf)", filename) or not (SAMPLE_DIR / filename).is_file():
         raise HTTPException(404, "sample not found")
     return FileResponse(SAMPLE_DIR / filename)
+
+
+@app.post("/api/py/runs/{run_id}/decision")
+def decide(run_id: str, body: DecisionBody, request: Request, store: Any = Depends(get_store)) -> dict[str, Any]:
+    """The human decision. PIN first (so a stranger learns nothing about the run), then the business rules."""
+    check_officer_pin(request, body.pin)
+    try:
+        return record_decision(store, run_id, action=body.action, note=body.note, payable_amount=body.payable_amount)
+    except RunNotFound:
+        raise HTTPException(404, "run not found")
+    except RunBusy:
+        raise HTTPException(409, "another request is updating this run")
+    except DecisionError as e:
+        raise HTTPException(e.status, e.message)
+
+
+@app.get("/api/py/review")
+def review_inbox(store: Any = Depends(get_store)) -> dict[str, Any]:
+    """Runs waiting for a claims officer (UI_UX §2 /review)."""
+    return {"items": store.list_awaiting()}
+
+
+@app.get("/api/py/runs/{run_id}/documents/{doc_id}")
+def run_document(run_id: str, doc_id: str, store: Any = Depends(get_store)) -> Response:
+    """Evidence shown in the review dialog. Scoped to the run so an id from another run returns 404."""
+    try:
+        data, mime, filename = store.get_document(run_id, doc_id)
+    except RunNotFound:
+        raise HTTPException(404, "document not found")
+    return Response(content=data, media_type=mime, headers={"content-disposition": f'inline; filename="{filename}"'})

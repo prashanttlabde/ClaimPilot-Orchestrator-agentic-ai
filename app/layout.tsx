@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { Inter, JetBrains_Mono, Libre_Caslon_Text } from "next/font/google";
+import Link from "next/link";
 import { Footer } from "@/components/Footer";
 import "./globals.css";
 
@@ -16,6 +17,10 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
   return (
     <html lang="en">
       <body className={`${inter.variable} ${mono.variable} ${caslon.variable} flex min-h-screen flex-col antialiased`}>
+        <nav aria-label="Site" className="flex items-center justify-between border-b border-rule px-4 py-2 text-sm sm:px-8">
+          <Link href="/" className="font-semibold">ClaimPilot</Link>
+          <Link href="/review" className="hover:underline">Review inbox</Link>
+        </nav>
         <main className="flex-1">{children}</main>
         <Footer />
       </body>

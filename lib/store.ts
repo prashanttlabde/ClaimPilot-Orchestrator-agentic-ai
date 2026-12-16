@@ -7,7 +7,7 @@
  */
 import { create } from "zustand";
 import { api, ApiError } from "./api";
-import { STOPPING, TERMINAL, type RunResponse, type StepResult } from "./types";
+import { STOPPING, TERMINAL, type DecisionAction, type RunResponse, type StepResult } from "./types";
 
 export type TabKey = "in" | "out" | "prompt" | "model" | "logs";
 export const PACE_MS = 350;       // readable pacing between nodes (IMPLEMENTATION M4)
@@ -22,6 +22,8 @@ interface RunStore {
   pinned: boolean;                // true once the user clicked a node; stops auto-follow
   tab: TabKey;
   error: string | null;
+  reviewOpen: boolean;
+  notice: string | null;          // toast text, e.g. "Decision recorded · audit #12"
   mode: "live" | "replay";        // "replay" is set by Replay mode (M8); never claim "live" for a recording
   load: (runId: string) => Promise<void>;
   refresh: () => Promise<RunResponse | null>;
@@ -29,6 +31,10 @@ interface RunStore {
   play: () => Promise<void>;
   pause: () => void;
   select: (id: string | null, pinned?: boolean) => void;
+  openReview: () => void;
+  closeReview: () => void;
+  decide: (body: { action: DecisionAction; note?: string; payable_amount?: number | null; pin: string }) => Promise<void>;
+  setNotice: (n: string | null) => void;
   setTab: (t: TabKey) => void;
   dispose: () => void;
 }
@@ -52,11 +58,11 @@ export const useRunStore = create<RunStore>((set, get) => {
 
   return {
     runId: null, run: null, running: null, playing: false, selected: null, pinned: false, tab: "out",
-    error: null, mode: "live",
+    error: null, reviewOpen: false, notice: null, mode: "live",
 
     async load(runId) {
       token++; stopPolling();
-      set({ runId, run: null, running: null, playing: false, selected: null, pinned: false, error: null });
+      set({ runId, run: null, running: null, playing: false, selected: null, pinned: false, error: null, reviewOpen: false, notice: null });
       try {
         const run = await api.getRun(runId);
         set({ run });
@@ -130,7 +136,24 @@ export const useRunStore = create<RunStore>((set, get) => {
 
     pause() { token++; set({ playing: false }); },
 
-    select(id, pinned = true) { set({ selected: id, pinned: id === null ? false : pinned }); },
+    select(id, pinned = true) {
+      const waiting = get().run?.status === "awaiting_human";
+      set({ selected: id, pinned: id === null ? false : pinned, ...(id === "human_review" && waiting ? { reviewOpen: true } : {}) });
+    },
+    openReview() { set({ reviewOpen: true }); },
+    closeReview() { set({ reviewOpen: false }); },
+    setNotice(notice) { set({ notice }); },
+
+    /** Record the officer's decision. Errors propagate so the dialog can show the server's message next to the form. */
+    async decide(body) {
+      const { runId } = get();
+      if (!runId) return;
+      const res = await api.decide(runId, body);
+      stopPolling();
+      set({ reviewOpen: false, notice: `Decision recorded · audit #${res.audit_id}`, playing: true });
+      await get().refresh();
+      void get().play();                       // auto-resume: human_review -> comms -> audit
+    },
     setTab(tab) { set({ tab }); },
     dispose() { token++; stopPolling(); },
   };

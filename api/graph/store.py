@@ -31,6 +31,7 @@ class Handle:
     intent: str | None
     state: RunState
     steps: list[dict[str, Any]] = field(default_factory=list)
+    decisions: list[dict[str, Any]] = field(default_factory=list)
     total_tokens: int = 0
     total_cost: float = 0.0
     _sink: Any = None                      # Postgres connection, or None for memory
@@ -39,6 +40,23 @@ class Handle:
         self.steps.append(row)
         if self._sink is not None:
             _insert_step(self._sink, self.id, row)
+
+
+    def add_decision(self, row: dict[str, Any]) -> int:
+        """Persist the officer's decision; returns the audit id shown in the UI toast."""
+        self.decisions.append(row)
+        if self._sink is None:
+            return len(self.decisions)
+        return self._sink.execute(
+            "INSERT INTO decisions (run_id, officer, ai_recommendation, action, note, overridden) "
+            "VALUES (%s,%s,%s,%s,%s,%s) RETURNING id",
+            (self.id, row["officer"], row["ai_recommendation"], row["action"], row["note"], row["overridden"])).fetchone()[0]
+
+
+def inbox_row(run_id: str, status: str, state: RunState, created: Any) -> dict[str, Any]:
+    rec = state.recommendation
+    return {"run_id": run_id, "claim_no": state.claim_no, "scenario": state.scenario, "created_at": str(created),
+            "recommendation": rec.model_dump() if rec else None, "flags": state.flags}
 
 
 def _insert_step(conn: Any, run_id: str, r: dict[str, Any]) -> None:
@@ -76,6 +94,15 @@ class MemoryRunStore:
         if run_id not in self.runs:
             raise RunNotFound(run_id)
         return self.runs[run_id]
+
+    def list_awaiting(self) -> list[dict[str, Any]]:
+        return [inbox_row(h.id, h.status, h.state, "") for h in self.runs.values() if h.status == "awaiting_human"]
+
+    def get_document(self, run_id: str, doc_id: str) -> tuple[bytes, str, str]:
+        ref = next((d for d in self.get(run_id).state.documents if d.doc_id == doc_id), None)
+        if ref is None:
+            raise RunNotFound(doc_id)
+        return self.blobs[doc_id], ref.mime, ref.filename
 
 
 class PgRunStore:
@@ -123,3 +150,18 @@ class PgRunStore:
         h = Handle(run_id, row[0], row[1], RunState.model_validate(row[2]), total_tokens=row[3], total_cost=float(row[4]))
         h.steps = [{k: (float(v) if k == "cost_usd" else v) for k, v in zip(cols, s)} for s in steps]
         return h
+
+    def list_awaiting(self) -> list[dict[str, Any]]:
+        from api.db import get_conn
+        with get_conn() as c:
+            rows = c.execute("SELECT id, status, state, created_at FROM runs WHERE status='awaiting_human' "
+                             "ORDER BY created_at DESC LIMIT 50").fetchall()
+        return [inbox_row(str(r[0]), r[1], RunState.model_validate(r[2]), r[3]) for r in rows]
+
+    def get_document(self, run_id: str, doc_id: str) -> tuple[bytes, str, str]:
+        from api.db import get_conn
+        with get_conn() as c:
+            row = c.execute("SELECT bytes, mime, filename FROM documents WHERE id=%s AND run_id=%s", (doc_id, run_id)).fetchone()
+        if not row:
+            raise RunNotFound(doc_id)
+        return bytes(row[0]), row[1], row[2]
