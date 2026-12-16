@@ -1,4 +1,5 @@
 /** Thin typed client for /api/py/*. Errors keep the server's message so the UI can show the real cause. */
+import type { Observability } from "./observability";
 import type { DecisionAction, DecisionResponse, ReviewItem, RunResponse, StepResult } from "./types";
 
 export class ApiError extends Error {
@@ -24,6 +25,7 @@ export const api = {
   getRun: (runId: string) => call<RunResponse>(`/runs/${runId}`),
   decide: (runId: string, body: { action: DecisionAction; note?: string; payable_amount?: number | null; pin: string }) =>
     call<DecisionResponse>(`/runs/${runId}/decision`, { method: "POST", body: JSON.stringify(body) }),
+  observability: () => call<Observability>("/observability"),
   listReview: () => call<{ items: ReviewItem[] }>("/review"),
   docUrl: (runId: string, docId: string) => `/api/py/runs/${runId}/documents/${docId}`,
   sampleUrl: (filename: string) => `/api/py/samples/${filename}`,

@@ -159,3 +159,10 @@ def run_document(run_id: str, doc_id: str, store: Any = Depends(get_store)) -> R
     except RunNotFound:
         raise HTTPException(404, "document not found")
     return Response(content=data, media_type=mime, headers={"content-disposition": f'inline; filename="{filename}"'})
+
+
+@app.get("/api/py/observability")
+def observability() -> dict[str, Any]:
+    """Aggregates for /observability (api/stats.py). Public and read-only: no run content, only counts and timings."""
+    from api.stats import collect
+    return collect()
