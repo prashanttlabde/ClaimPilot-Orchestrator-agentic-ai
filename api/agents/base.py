@@ -24,7 +24,7 @@ if TYPE_CHECKING:
 # ARCHITECTURE §4 output budgets. gpt-oss reasoning tokens count against max_tokens, so the
 # small ones carry headroom (see DECISIONS.md); input budgets are enforced by slicing state.
 MAX_TOKENS = {"guard": 10, "triage": 400, "boss_plan": 500, "doc_reader": 1000, "policy_rag": 700,
-              "claim_checker": 700, "boss_synth": 900, "comms": 600}
+              "claim_checker": 700, "boss_synth": 900, "comms": 600, "safeguard": 500}
 
 
 # ───────────────────────── agent output schemas ─────────────────────────
@@ -121,6 +121,12 @@ class OutboundMessage(BaseModel):
     subject: str
     body: str
     checks: list[str] = []
+
+
+class OutboundVerdict(BaseModel):
+    """gpt-oss-safeguard-20b verdict on a draft message (ARCHITECTURE §4, optional second layer)."""
+    compliant: bool
+    violations: list[str] = []
 
 
 class GuardResult(BaseModel):

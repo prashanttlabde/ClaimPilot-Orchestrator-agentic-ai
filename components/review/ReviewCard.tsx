@@ -43,7 +43,15 @@ export function ReviewCard({ run }: { run: RunResponse }) {
           </div>
           <button type="button" onClick={close} className="min-h-11 rounded-[10px] border border-rule px-3 text-sm">Close</button>
         </div>
-        {!rec && (
+        {m.support && (
+          <section aria-label="Support answer" className="mb-5 rounded-lg border border-acc bg-accbg p-4" data-testid="support-card">
+            <p className="text-sm text-mute">Why a human is asked: {m.support.reason}</p>
+            {m.support.question && <p className="mt-1 text-[15px]"><b>Customer:</b> {m.support.question}</p>}
+            <p className="mt-2 text-[15px]"><b>Drafted answer:</b> {m.support.answer}</p>
+            <p className="mt-1 text-sm text-mute">Confidence {Math.round(m.support.confidence * 100)}% · covered: {m.support.covered} · {m.support.citations.length ? `clauses ${m.support.citations.join(", ")}` : "no clause cited"}</p>
+          </section>
+        )}
+        {!rec && !m.support && (
           <p role="note" className="mb-5 rounded-lg border border-amb p-4 text-[15px]">
             No AI recommendation: an earlier step needed a human ({run.state.flags.join("; ") || "see the run flags"}). Decide from the evidence below.
           </p>

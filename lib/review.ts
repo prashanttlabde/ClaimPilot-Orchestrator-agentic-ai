@@ -12,6 +12,8 @@ export interface ReviewModel {
   fields: Array<{ label: string; value: string; confidence: number | null }>;
   docs: Array<{ docId: string; filename: string; isImage: boolean }>;
   maxPayable: number | null;
+  /** Support question or complaint: no claim checks, so no amount and no AI recommendation. */
+  support: { question: string | null; answer: string; covered: string; confidence: number; citations: string[]; reason: string } | null;
 }
 
 const LABELS: Record<string, string> = {
@@ -33,7 +35,11 @@ export function getReviewModel(run: RunResponse): ReviewModel {
         return [{ label, value, confidence: conf[k] ?? null }];
       })
     : [];
+  const cov = st.coverage as { answer: string; covered: string; confidence: number; citations: string[] } | null;
+  const isSupport = !checks && !rec && !!cov;
   return {
+    support: isSupport && cov ? { question: run.state.customer_message, answer: cov.answer, covered: cov.covered, confidence: cov.confidence,
+      citations: cov.citations, reason: run.state.flags.length ? run.state.flags.join("; ") : cov.confidence < 0.7 ? "Low confidence answer" : "Complaint" } : null,
     recommendation: rec,
     checks,
     rules: (checks?.rules ?? []).map((r) => ({ ...r, mark: r.passed ? "pass" : r.severity === "block" ? "fail" : "warn" })),
@@ -53,7 +59,7 @@ export function validateDecision(m: ReviewModel, f: DecisionInput): Record<strin
   if (!f.action) { e.action = "Choose Approve, Request info or Reject."; return e; }
   const overridden = !!m.recommendation && f.action !== m.recommendation.action;
   if (overridden && f.note.trim().length < MIN_NOTE) e.note = `Explain the override in at least ${MIN_NOTE} characters.`;
-  if (f.action === "approve") {
+  if (f.action === "approve" && !m.support) {
     const amt = Number(f.payable.replace(/,/g, ""));
     if (!f.payable.trim() || !Number.isFinite(amt) || amt <= 0) e.payable = "Enter the payable amount.";
     else if (m.maxPayable !== null && amt > m.maxPayable) e.payable = `Cannot exceed the computed payable ₹${m.maxPayable.toLocaleString("en-IN")}.`;

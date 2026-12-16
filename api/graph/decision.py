@@ -37,7 +37,7 @@ def record_decision(store: Any, run_id: str, *, action: str, note: str | None,
         if overridden and (note is None or len(note) < MIN_NOTE):
             raise DecisionError(422, f"Your decision differs from the AI recommendation ({rec.action}); "
                                      f"write an override reason of at least {MIN_NOTE} characters.")
-        if action == "approve":
+        if action == "approve" and s.checks is not None:          # claims only; a support reply has no amount
             if payable_amount is None or payable_amount <= 0:
                 raise DecisionError(422, "Enter the payable amount to approve.")
             cap = s.checks.payable_amount if s.checks else None    # deterministic payable (after deductible and SI)

@@ -34,3 +34,7 @@ One line per decision not covered by the docs: date, decision, reason.
 - M5: `officer` is the constant "claims_officer"; the demo has one shared PIN, not user accounts.
 - M5: An approved amount is capped at the deterministic computed payable (after deductible and sum insured), not the bill total.
 - M5: comms prompt bumped to 1.2 to force the ₹ sign (letters showed "$"; then "₹₹", so the placeholder carries the sign).
+- M6: `human_review` is mandatory in support/query plans (the gate node skips itself when the answer is confident); otherwise a boss plan that omitted it would let a low-confidence answer through unreviewed.
+- M6: Support runs have no claim checks, so an officer "approve" needs no amount and the dialog uses support labels (Send answer / Ask for details / Hold for follow-up); comms drafts a support reply, never a settlement letter.
+- M6: The safeguard model (gpt-oss-safeguard-20b, 3 RPM) is a second outbound layer, fail-open: if it is unavailable the rule-based check (the hard guarantee) still runs and the skip is logged. A "non-compliant" verdict blocks the message (needs_human).
+- M6: Chat question limited to 500 characters (API 422 beyond that); it passes through the same Guard (PII mask + Prompt Guard) as any document. Comms prompt 1.4: support replies say "your question", not "your claim".

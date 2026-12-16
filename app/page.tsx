@@ -1,3 +1,4 @@
+import { AskBox } from "@/components/AskBox";
 import { ScenarioCards } from "@/components/ScenarioCards";
 
 export default function Home() {
@@ -10,6 +11,8 @@ export default function Home() {
       </p>
       <h2 className="mb-4 mt-10 text-3xl">Choose a scenario</h2>
       <ScenarioCards />
+      <h2 className="mb-4 mt-12 text-3xl">Or ask your own question</h2>
+      <AskBox />
     </div>
   );
 }

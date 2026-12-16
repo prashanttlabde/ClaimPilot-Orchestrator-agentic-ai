@@ -51,9 +51,10 @@ def test_validate_plan_skips_doc_reader_without_documents():
     assert "doc_reader" not in plan
 
 
-def test_support_plan_never_requires_doc_reader_and_may_omit_human():
-    plan, _ = validate_plan("support_query", ["policy_rag", "boss_synth", "comms", "audit"], False)
-    assert "human_review" not in plan
+def test_support_plan_never_requires_doc_reader_and_always_keeps_the_human_gate():
+    """The gate node skips itself for confident answers, but must be in the plan so low confidence can escalate."""
+    plan, notes = validate_plan("support_query", ["policy_rag", "boss_synth", "comms", "audit"], False)
+    assert "doc_reader" not in plan and "human_review" in plan and "Mandatory node human_review added." in notes
 
 
 def test_step_runs_exactly_one_node_and_boss_plan_installs_validated_plan():

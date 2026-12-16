@@ -4,6 +4,7 @@ import { isOverride, MIN_NOTE, validateDecision, type ReviewModel } from "@/lib/
 import type { DecisionAction } from "@/lib/types";
 
 const ACTIONS: Array<[DecisionAction, string]> = [["approve", "Approve"], ["request_info", "Request info"], ["reject", "Reject"]];
+const SUPPORT_ACTIONS: Array<[DecisionAction, string]> = [["approve", "Send answer"], ["request_info", "Ask for details"], ["reject", "Hold for follow-up"]];
 type Body = { action: DecisionAction; note?: string; payable_amount?: number | null; pin: string };
 
 /** Three equal-weight buttons (no nudging towards the AI), an override note rule that mirrors the server, and the PIN. */
@@ -38,7 +39,7 @@ export function DecisionBar({ m, onSubmit }: { m: ReviewModel; onSubmit: (b: Bod
   return (
     <form onSubmit={submit} className="space-y-3" aria-label="Decision">
       <div role="group" aria-label="Decision" className="grid grid-cols-3 gap-2">
-        {ACTIONS.map(([a, label]) => (
+        {(m.support ? SUPPORT_ACTIONS : ACTIONS).map(([a, label]) => (
           <button key={a} type="button" aria-pressed={action === a} onClick={() => setAction(a)}
             className={`min-h-11 rounded-[10px] border px-3 text-sm font-semibold ${action === a ? "border-ink bg-ink text-background" : "border-rule bg-card"}`}>
             {label}
@@ -46,7 +47,7 @@ export function DecisionBar({ m, onSubmit }: { m: ReviewModel; onSubmit: (b: Bod
         ))}
       </div>
       {err("action")}
-      {action === "approve" && (
+      {action === "approve" && !m.support && (
         <label className="block text-sm font-semibold">Payable amount (₹)
           <input inputMode="numeric" value={payable} onChange={(e) => setPayable(e.target.value)} className={field} />
           {m.maxPayable !== null && <span className="font-normal text-mute">Computed payable: ₹{m.maxPayable.toLocaleString("en-IN")}</span>}

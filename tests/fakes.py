@@ -56,6 +56,9 @@ class FakeRouter:
 
     def call(self, *, agent, model, messages, max_tokens, schema=None, tools=None, images=0, **kw):
         self.calls.append({"agent": agent, "model": model, "images": images, "tools": bool(tools), "max_tokens": max_tokens})
+        if agent == "safeguard" and agent not in self.fixtures:
+            data = {"compliant": True, "violations": []}
+            return result(json.dumps(data), parsed=schema.model_validate(data), model=model)
         if agent == "guard":
             return result(self.guard_score, model=model)
         if agent == "policy_rag" and schema is None:       # round 1: model "forgets" to call the tool

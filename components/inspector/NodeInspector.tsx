@@ -22,6 +22,20 @@ function Empty({ children }: { children: React.ReactNode }) {
   return <p className="text-[15px] text-mute">{children}</p>;
 }
 
+/** Policy RAG: confidence and clause citations at a glance (M6 acceptance), above the raw JSON. */
+function AnswerFacts({ output }: { output: unknown }) {
+  const o = output as { confidence?: number; covered?: string; citations?: string[] } | null;
+  if (!o || typeof o.confidence !== "number") return null;
+  return (
+    <div className="mb-3 flex flex-wrap items-center gap-2 text-[13px]" data-testid="answer-facts">
+      <span className="rounded-full border border-rule px-2.5 py-0.5">Confidence {Math.round(o.confidence * 100)}%</span>
+      <span className="rounded-full border border-rule px-2.5 py-0.5">Covered: {o.covered ?? "unclear"}</span>
+      {o.citations?.length ? o.citations.map((c) => <span key={c} className="rounded-full border border-acc bg-accbg px-2.5 py-0.5 font-mono">Clause {c}</span>)
+        : <span className="rounded-full border border-amb px-2.5 py-0.5">No clause cited</span>}
+    </div>
+  );
+}
+
 function ModelTab({ step }: { step: StepRow }) {
   const tok = step.prompt_tokens + step.completion_tokens;
   const chain = step.model ? FALLBACK[step.model] ?? [] : [];
@@ -101,7 +115,12 @@ export function NodeInspector({ onClose }: { onClose?: () => void }) {
   } else if (tab === "in") {
     body = <JsonView value={step.input?.slice ?? { note: "No input slice recorded." }} />;
   } else if (tab === "out") {
-    body = step.status === "blocked" ? <Empty>Waiting for the claims officer to decide.</Empty> : <JsonView value={step.output ?? { note: "No output." }} />;
+    body = step.status === "blocked" ? <Empty>Waiting for the claims officer to decide.</Empty> : (
+      <>
+        {def.id === "policy_rag" && <AnswerFacts output={step.output} />}
+        <JsonView value={step.output ?? { note: "No output." }} />
+      </>
+    );
   } else if (tab === "model") {
     body = <ModelTab step={step} />;
   } else {

@@ -85,3 +85,12 @@ describe("TokenBars", () => {
     expect(screen.getByText(/Shadow cost \$0\.0012/)).toBeInTheDocument();
   });
 });
+
+test("Policy RAG output shows confidence and cited clauses above the JSON", () => {
+  const rag = step("policy_rag", { output: { answer: "Covered after 2 years", covered: "partial", citations: ["4.2"], confidence: 0.9 } });
+  useRunStore.setState({ run: run({ plan: CLAIM_PLAN, cursor: 5, steps: [rag], status: "running" }), selected: "policy_rag", tab: "out", running: null });
+  render(<NodeInspector />);
+  const facts = screen.getByTestId("answer-facts");
+  expect(facts).toHaveTextContent("Confidence 90%");
+  expect(facts).toHaveTextContent("Clause 4.2");
+});

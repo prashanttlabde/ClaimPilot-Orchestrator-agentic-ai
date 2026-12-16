@@ -17,7 +17,7 @@ ALLOWED: dict[str, list[str]] = {
 }
 MANDATORY: dict[str, set[str]] = {
     "claim_submission": {"policy_rag", "claim_checker", "boss_synth", "human_review", "comms", "audit"},
-    "support_query": {"policy_rag", "boss_synth", "comms", "audit"},
+    "support_query": {"policy_rag", "boss_synth", "human_review", "comms", "audit"},   # gate skips itself when confident
     "document_only": {"doc_reader", "comms", "audit"},
     "complaint": {"boss_synth", "human_review", "comms", "audit"},
 }

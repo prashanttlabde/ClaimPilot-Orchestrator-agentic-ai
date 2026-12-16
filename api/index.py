@@ -22,7 +22,7 @@ from typing import Literal
 from dotenv import load_dotenv
 from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.responses import FileResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from api.agents.base import Ctx
 from api.graph import executor
@@ -47,7 +47,7 @@ def get_ctx() -> Ctx:
 
 class CreateRun(BaseModel):
     scenario: str
-    message: str | None = None      # only honoured for scenario D (free-text support question)
+    message: str | None = Field(default=None, max_length=500)   # only honoured for scenario D (free-text question)
 
 
 class DecisionBody(BaseModel):

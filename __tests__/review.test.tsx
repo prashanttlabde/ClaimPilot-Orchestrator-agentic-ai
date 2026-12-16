@@ -97,3 +97,23 @@ describe("ReviewCard dialog", () => {
     expect(useRunStore.getState().reviewOpen).toBe(false);
   });
 });
+
+describe("support review", () => {
+  function supportRun(): RunResponse {
+    const r = run({ status: "awaiting_human" });
+    Object.assign(r.state, { coverage: { answer: "Cataract is covered after 2 years.", covered: "partial", confidence: 0.5, citations: ["4.2"] }, customer_message: "Is cataract covered?", flags: [] });
+    return r;
+  }
+  it("builds a support model with no amount requirement", () => {
+    const x = getReviewModel(supportRun());
+    expect(x.support).toMatchObject({ confidence: 0.5, citations: ["4.2"], reason: "Low confidence answer" });
+    expect(validateDecision(x, { action: "approve", note: "", payable: "", pin: "1" })).toEqual({});
+  });
+  it("shows the drafted answer and support-specific button labels", () => {
+    useRunStore.setState({ reviewOpen: true });
+    render(<ReviewCard run={supportRun()} />);
+    expect(screen.getByTestId("support-card")).toHaveTextContent("Cataract is covered after 2 years.");
+    expect(screen.getByRole("button", { name: "Send answer" })).toBeInTheDocument();
+    expect(screen.queryByLabelText(/Payable amount/)).not.toBeInTheDocument();
+  });
+});
