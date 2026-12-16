@@ -51,6 +51,17 @@ FALLBACK: dict[str, list[str]] = {
     SAFEGUARD: [],
 }
 
+# Text-only calls to the vision model (Claim Checker) have somewhere to go: only the IMAGE call
+# needs a vision model, so a rate-limited text call can use a gpt-oss model instead.
+TEXT_FALLBACK: dict[str, list[str]] = {QWEN_VISION: [GPT_OSS_120B, GPT_OSS_20B]}
+
+
+def fallback_chain(model: str, images: int) -> list[str]:
+    """Models to try after `model`, in order. With images, only vision-capable models qualify."""
+    chain = FALLBACK.get(model, []) if images else TEXT_FALLBACK.get(model, FALLBACK.get(model, []))
+    return [m for m in chain if MODELS[m].vision or not images]
+
+
 IMAGE_TOKENS = 2_048   # ARCHITECTURE §4: each image costs about this many input tokens
 MAX_IMAGES_PER_CALL = 2
 MAX_WAIT_S = 8.0       # longer than this and we fall back instead of sleeping (Vercel time budget)

@@ -248,3 +248,16 @@ def test_wait_beyond_30s_still_fails_over_to_needs_human():
         r.call(agent="t", model=QWEN_VISION, messages=MSG, max_tokens=50, images=1)
     with pytest.raises(QuotaExhausted):            # window full for ~60 s > 30 s cap
         r.call(agent="t", model=QWEN_VISION, messages=MSG, max_tokens=50, images=1)
+
+
+def test_text_call_on_qwen_falls_back_to_gpt_oss_when_rate_limited():
+    """Found live: Claim Checker (text on qwen) hit two 429s and went needs_human; it must fall back."""
+    r, _ = make({QWEN_VISION: [rate_limit("1"), rate_limit("1")], GPT_OSS_120B: [ok("from 120b")]})
+    res = call(r, model=QWEN_VISION)
+    assert res.model_used == GPT_OSS_120B and res.fallback_used
+
+
+def test_vision_call_still_never_falls_back_to_text_models():
+    r, _ = make({QWEN_VISION: [rate_limit("1"), rate_limit("1")], GPT_OSS_120B: [ok()]})
+    with pytest.raises(QuotaExhausted):
+        call(r, model=QWEN_VISION, images=1)

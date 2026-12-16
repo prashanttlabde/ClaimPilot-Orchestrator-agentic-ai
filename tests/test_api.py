@@ -64,6 +64,9 @@ def test_scenario_a_runs_to_awaiting_human_with_approve_48250():
     assert vision[0]["images"] == 2 and vision[0]["model"] == "qwen/qwen3.8-27b"
     assert all(s["prompt_version"] for s in full["steps"] if s["node_id"] in ("triage", "boss_plan", "doc_reader"))
     assert full["total_tokens"] > 0
+    doc = next(s for s in full["steps"] if s["node_id"] == "doc_reader")
+    assert doc["logs"]["by_model"]["qwen/qwen3.8-27b"]["calls"] == 1
+    assert doc["logs"]["by_model"]["meta-llama/llama-prompt-guard-2-86m"]["calls"] == 1   # post-OCR guard pass
 
 
 def test_scenario_b_model_says_approve_but_floor_forces_request_info():
@@ -108,3 +111,10 @@ def test_invalid_scenario_and_unknown_run():
     c, _ = client({})
     assert c.post("/api/py/runs", json={"scenario": "Z"}).status_code == 422
     assert c.post("/api/py/runs/does-not-exist/step").status_code == 404
+
+
+def test_sample_endpoint_serves_known_files_only():
+    c, _ = client({})
+    assert c.get("/api/py/samples/hospital_bill_clean.png").headers["content-type"] == "image/png"
+    assert c.get("/api/py/samples/..%2F..%2F.env.local").status_code == 404
+    assert c.get("/api/py/samples/nope.png").status_code == 404

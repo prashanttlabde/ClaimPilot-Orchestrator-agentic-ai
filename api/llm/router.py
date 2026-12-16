@@ -24,7 +24,7 @@ from typing import Any, Callable, Protocol, TypeVar
 import groq
 from pydantic import BaseModel, ValidationError
 
-from api.llm.models import (FALLBACK, IMAGE_TOKENS, MAX_IMAGES_PER_CALL, MAX_WAIT_LAST_RESORT_S, MAX_WAIT_S,
+from api.llm.models import (IMAGE_TOKENS, fallback_chain, MAX_IMAGES_PER_CALL, MAX_WAIT_LAST_RESORT_S, MAX_WAIT_S,
                             MODELS, ModelSpec)
 
 T = TypeVar("T", bound=BaseModel)
@@ -326,7 +326,7 @@ class ModelRouter:
         est = estimate_tokens(messages, images) + max_tokens
         attempts: list[Attempt] = []
         waits: dict[str, float] = {}
-        chain = [m for m in [model, *FALLBACK.get(model, [])] if not (images and not MODELS[m].vision)]
+        chain = [model, *fallback_chain(model, images)]
         for m in chain:
             if self.daily_exhausted(m, est):
                 attempts.append(Attempt(m, "skipped_quota", "daily RPD/TPD would be exceeded"))

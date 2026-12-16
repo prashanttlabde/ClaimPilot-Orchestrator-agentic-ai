@@ -66,6 +66,7 @@ def test_step_runs_exactly_one_node_and_boss_plan_installs_validated_plan():
     r3 = executor.step(store, "r1", CTX, nodes)
     assert r3["node"] == "boss_plan" and "rm -rf" not in r3["plan"] and "human_review" in r3["plan"]
     assert len(store.get("r1").steps) == 3
+    assert store.get("r1").steps[2]["summary"].startswith("planned ") and "corrected" in store.get("r1").steps[2]["summary"]
 
 
 def test_human_gate_blocks_until_decision_then_continues():

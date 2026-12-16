@@ -1,14 +1,15 @@
+import { ScenarioCards } from "@/components/ScenarioCards";
+
 export default function Home() {
   return (
-    <div className="mx-auto max-w-3xl px-6 py-24">
-      <h1 className="text-4xl font-semibold tracking-tight">ClaimPilot</h1>
-      <p className="mt-4 text-lg text-muted-foreground">
-        A boss agent orchestrates specialist agents for document reading, claim
-        checks, customer support and letters, with one human decision.
+    <div className="mx-auto max-w-4xl px-6 py-14">
+      <h1 className="text-5xl tracking-tight">ClaimPilot</h1>
+      <p className="mt-4 max-w-[62ch] text-lg text-mute">
+        A boss agent orchestrates specialist agents for document reading, policy Q&amp;A, claim checks and
+        customer letters, with one human decision. Pick a scenario, then step through the workflow and click any node.
       </p>
-      <p className="mt-8 text-sm text-muted-foreground">
-        Scenario cards arrive in M4.
-      </p>
+      <h2 className="mb-4 mt-10 text-3xl">Choose a scenario</h2>
+      <ScenarioCards />
     </div>
   );
 }

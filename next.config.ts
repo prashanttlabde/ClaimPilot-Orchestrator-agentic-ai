@@ -6,6 +6,8 @@ import type { NextConfig } from "next";
  * vercel.json rewrites /api/py/* to it, so Next must NOT rewrite there.
  */
 const nextConfig: NextConfig = {
+  // A step can legitimately wait ~30 s for rate-limit quota (router last resort); the dev proxy default is 30 s.
+  experimental: { proxyTimeout: 120_000 },
   async rewrites() {
     if (process.env.NODE_ENV !== "development") return [];
     return [

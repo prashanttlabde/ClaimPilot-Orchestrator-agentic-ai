@@ -13,12 +13,15 @@ from __future__ import annotations
 from datetime import date
 from typing import Any
 
+import re
+
 from fastapi import Depends, FastAPI, HTTPException
+from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
 from api.agents.base import Ctx
 from api.graph import executor
-from api.graph.scenarios import SCENARIOS, build_run
+from api.graph.scenarios import SAMPLE_DIR, SCENARIOS, build_run
 from api.graph.store import PgRunStore, RunBusy, RunNotFound
 from api.graph.workflow import GRAPH
 
@@ -81,3 +84,12 @@ def get_run(run_id: str, store: Any = Depends(get_store)) -> dict[str, Any]:
     state = h.state.model_dump(mode="json", exclude={"pii_map"})     # the token->PII map never leaves the server
     return {"run_id": h.id, "status": h.status, "intent": h.intent, "state": state, "steps": h.steps,
             "total_tokens": h.total_tokens, "total_cost_usd": h.total_cost, "graph": GRAPH}
+
+
+@app.get("/api/py/samples/{filename}")
+def sample_file(filename: str) -> FileResponse:
+    """Serve the synthetic sample documents (scenario-card thumbnails). The strict name pattern
+    (no slashes or dots beyond the extension) makes path traversal impossible."""
+    if not re.fullmatch(r"[a-z_]+\.(png|pdf)", filename) or not (SAMPLE_DIR / filename).is_file():
+        raise HTTPException(404, "sample not found")
+    return FileResponse(SAMPLE_DIR / filename)

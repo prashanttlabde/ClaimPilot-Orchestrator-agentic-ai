@@ -1,0 +1,26 @@
+/** Thin typed client for /api/py/*. Errors keep the server's message so the UI can show the real cause. */
+import type { RunResponse, StepResult } from "./types";
+
+export class ApiError extends Error {
+  constructor(public status: number, message: string) {
+    super(message);
+  }
+}
+
+async function call<T>(path: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(`/api/py${path}`, { ...init, headers: { "content-type": "application/json", ...init?.headers } });
+  if (!res.ok) {
+    let detail = res.statusText;
+    try { detail = (await res.json()).detail ?? detail; } catch { /* non-JSON error body */ }
+    throw new ApiError(res.status, typeof detail === "string" ? detail : JSON.stringify(detail));
+  }
+  return res.json() as Promise<T>;
+}
+
+export const api = {
+  createRun: (scenario: string, message?: string) =>
+    call<{ run_id: string; status: string; plan: string[] }>("/runs", { method: "POST", body: JSON.stringify({ scenario, message }) }),
+  step: (runId: string) => call<StepResult>(`/runs/${runId}/step`, { method: "POST" }),
+  getRun: (runId: string) => call<RunResponse>(`/runs/${runId}`),
+  sampleUrl: (filename: string) => `/api/py/samples/${filename}`,
+};

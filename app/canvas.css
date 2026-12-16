@@ -1,0 +1,43 @@
+/* Canvas styles ported from design/prototype.html: node anatomy, states and edge animation. */
+.react-flow { --xy-background-color: var(--bg); background-color: var(--bg); }
+.react-flow__attribution { display: none; }
+.cp-node { pointer-events: all; /* React Flow disables pointer events on non-selectable nodes; ours are clickable buttons */
+  width: 200px; padding: 10px 12px; border: 1.5px solid var(--rule); border-radius: 10px; background: var(--card);
+  text-align: start; transition: border-color .2s, opacity .2s, background .2s; cursor: pointer; font: inherit; color: var(--ink); }
+.cp-node .h { display: flex; align-items: center; gap: 8px; font-weight: 600; font-size: 15px; }
+.cp-node svg.i { width: 18px; height: 18px; flex: none; }
+.cp-node .chip { margin-inline-start: auto; font-size: 11px; font-weight: 600; padding: 2px 7px; border-radius: 99px;
+  border: 1px solid var(--rule); color: var(--mute); white-space: nowrap; font-style: normal; }
+.cp-node .mdl { font-size: 12px; color: var(--mute); margin-top: 2px; font-family: var(--font-jetbrains), ui-monospace, monospace; }
+.cp-node .sum { font-size: 13px; margin-top: 6px; line-height: 1.35; min-height: 2.7em; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.cp-node .meta { font-size: 12px; color: var(--mute); margin-top: 4px; min-height: 1.2em; }
+.cp-node.boss { border-width: 2px; }
+.cp-node.human { border: 2px solid var(--acc); width: 210px; }
+.cp-node.human .h { color: var(--acc); }
+.cp-node.queued { border-style: dashed; }
+.cp-node.running { border-color: var(--acc); box-shadow: 0 0 0 4px var(--accbg); }
+.cp-node.running .chip { color: var(--acc); border-color: var(--acc); }
+.cp-node.done, .cp-node.fallback { border-color: var(--ink); }
+.cp-node.done .chip, .cp-node.fallback .chip { background: var(--ink); color: var(--bg); border-color: var(--ink); }
+.cp-node.fallback .chip { background: transparent; color: var(--ink); }
+.cp-node.blocked { background: var(--acc); color: #fff; border-color: var(--acc); }
+.cp-node.blocked .mdl, .cp-node.blocked .meta, .cp-node.blocked .h { color: #fff; }
+.cp-node.blocked .chip { background: #fff; color: var(--acc); border-color: #fff; }
+.cp-node.quarantined, .cp-node.failed { border-color: var(--red); }
+.cp-node.quarantined .chip, .cp-node.failed .chip { background: var(--red); color: #fff; border-color: var(--red); }
+.cp-node.needs_human { border-color: var(--amb); }
+.cp-node.needs_human .chip { background: var(--amb); color: #fff; border-color: var(--amb); }
+.cp-node.skipped { opacity: .38; }
+.cp-node.skipped .h span.t { text-decoration: line-through; }
+.cp-node.sel { outline: 3px solid var(--acc); outline-offset: 3px; }
+.cp-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--acc); display: none; animation: cp-pulse 1s ease-in-out infinite; }
+.cp-node.running .cp-dot { display: inline-block; }
+@keyframes cp-pulse { 50% { opacity: .25; } }
+.cp-handle { opacity: 0 !important; pointer-events: none; width: 1px !important; height: 1px !important; min-width: 0 !important; min-height: 0 !important; }
+
+.cp-edge { fill: none; stroke: var(--rule); stroke-width: 2; }
+.cp-edge.alt { stroke-dasharray: 5 6; opacity: .55; }
+.cp-edge.on { stroke: var(--ink); stroke-dasharray: none; opacity: 1; }
+.cp-edge.flow { stroke: var(--acc); stroke-dasharray: 8 6; opacity: 1; animation: cp-flow .6s linear infinite; }
+.cp-edge.off { opacity: .25; }
+@keyframes cp-flow { to { stroke-dashoffset: -28; } }

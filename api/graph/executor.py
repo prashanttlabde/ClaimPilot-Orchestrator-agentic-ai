@@ -51,7 +51,12 @@ def _advance(run: Any) -> None:
 def _log_lines(res: NodeResult, extra: list[Any] | None = None) -> dict[str, Any]:
     attempts = [asdict(a) for r in res.router for a in r.attempts] + [asdict(a) for a in (extra or [])]
     interesting = [a for a in attempts if a["outcome"] != "ok"]
-    return {"lines": res.logs, "attempts": attempts, "retries_or_skips": len(interesting)}
+    by_model: dict[str, dict[str, int]] = {}        # real per-model usage, for the canvas token meters
+    for r in res.router:
+        m = by_model.setdefault(r.model_used, {"tokens": 0, "calls": 0})
+        m["tokens"] += r.prompt_tokens + r.completion_tokens
+        m["calls"] += sum(1 for a in r.attempts if a.outcome == "ok")
+    return {"lines": res.logs, "attempts": attempts, "retries_or_skips": len(interesting), "by_model": by_model}
 
 
 def _human_gate(run: Any, node: str) -> dict[str, Any]:
@@ -105,6 +110,7 @@ def step(store: Any, run_id: str, ctx: Ctx, nodes: dict[str, Callable] | None = 
             s.plan = s.plan[:s.cursor + 1] + plan
             run.intent = s.triage.intent
             res.logs += notes + [f"installed plan: {plan}"]
+            res.summary = f"planned {len(plan)} nodes" + (" (corrected)" if notes else "")
         if res.status == "needs_human":
             tail = [n for n in s.plan[s.cursor + 1:] if n in AFTER_FAILURE]
             if node != "comms" and "human_review" not in tail:
