@@ -4,13 +4,80 @@ Why this file exists: Vercel runs `api/index.py` as a Python function next to th
 Next.js app (the Next.js + FastAPI starter pattern), so one repo and one deploy
 serve both UI and API. Every route lives under /api/py so the same URLs work in
 dev (Next proxies to uvicorn) and in production (vercel.json rewrite).
+
+Routes are thin: they build a run, step it, or read it. All logic lives in api/graph.
+Nothing here can change a claim's status; only POST /decision (M5) will (rule 2).
 """
-from fastapi import FastAPI
+from __future__ import annotations
+
+from datetime import date
+from typing import Any
+
+from fastapi import Depends, FastAPI, HTTPException
+from pydantic import BaseModel
+
+from api.agents.base import Ctx
+from api.graph import executor
+from api.graph.scenarios import SCENARIOS, build_run
+from api.graph.store import PgRunStore, RunBusy, RunNotFound
+from api.graph.workflow import GRAPH
 
 app = FastAPI(docs_url="/api/py/docs", openapi_url="/api/py/openapi.json")
+
+
+# Dependencies are functions so tests can swap them via app.dependency_overrides.
+def get_store() -> Any:
+    return PgRunStore()
+
+
+def get_ctx() -> Ctx:
+    from api.llm.router import get_router
+    from api.tools.sql_tools import PgCatalog, PgDocStore
+    return Ctx(router=get_router(), catalog=PgCatalog(), docs=PgDocStore(), today=date.today())
+
+
+class CreateRun(BaseModel):
+    scenario: str
+    message: str | None = None      # only honoured for scenario D (free-text support question)
 
 
 @app.get("/api/py/health")
 def health() -> dict[str, bool]:
     """Liveness probe used by the M0 acceptance check and later by uptime checks."""
     return {"ok": True}
+
+
+@app.get("/api/py/scenarios")
+def scenarios() -> dict[str, Any]:
+    return {k: {"title": v["title"], "channel": v["channel"], "documents": v["docs"]} for k, v in SCENARIOS.items()}
+
+
+@app.post("/api/py/runs")
+def create_run(body: CreateRun, store: Any = Depends(get_store)) -> dict[str, Any]:
+    if body.scenario not in SCENARIOS:
+        raise HTTPException(422, f"scenario must be one of {sorted(SCENARIOS)}")
+    state, docs = build_run(body.scenario, date.today(), body.message if body.scenario == "D" else None)
+    store.create(state, docs)
+    return {"run_id": state.run_id, "status": "created", "plan": state.plan, "graph": GRAPH}
+
+
+@app.post("/api/py/runs/{run_id}/step")
+def step_run(run_id: str, store: Any = Depends(get_store), ctx: Ctx = Depends(get_ctx)) -> dict[str, Any]:
+    """Execute exactly one node, persist it, return (engineering rule 1)."""
+    try:
+        return executor.step(store, run_id, ctx)
+    except RunNotFound:
+        raise HTTPException(404, "run not found")
+    except RunBusy:
+        raise HTTPException(409, "another request is stepping this run")
+
+
+@app.get("/api/py/runs/{run_id}")
+def get_run(run_id: str, store: Any = Depends(get_store)) -> dict[str, Any]:
+    try:
+        h = store.get(run_id)
+    except RunNotFound:
+        raise HTTPException(404, "run not found")
+    state = h.state.model_dump(mode="json", exclude={"pii_map"})     # the token->PII map never leaves the server
+    return {"run_id": h.id, "status": h.status, "intent": h.intent, "state": state, "steps": h.steps,
+            "total_tokens": h.total_tokens, "total_cost_usd": h.total_cost, "graph": GRAPH}

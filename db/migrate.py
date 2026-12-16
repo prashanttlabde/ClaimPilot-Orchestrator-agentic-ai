@@ -25,7 +25,7 @@ def migrate() -> list[str]:
     for path in sorted(MIGRATIONS.glob("*.sql")):
         if path.name in done:
             continue
-        with get_conn() as conn:
+        with get_conn() as conn, conn.transaction():     # file + bookkeeping row commit together
             conn.execute(path.read_text())
             conn.execute("INSERT INTO schema_migrations (name) VALUES (%s)", (path.name,))
         applied_now.append(path.name)

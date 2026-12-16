@@ -51,6 +51,32 @@ def render(spec: DocSpec) -> Image.Image:
     return img
 
 
+def render_pdf(spec: DocSpec, path: Path) -> None:
+    """Born-digital PDF: real text layer, so the Guard can scan it with pypdf before any model runs."""
+    import pymupdf
+    doc = pymupdf.open()
+    page = doc.new_page()
+    y = 60.0
+
+    def line(text: str, size: int = 11) -> None:
+        nonlocal y
+        page.insert_text((50, y), text, fontsize=size)
+        y += size + 8
+
+    line(spec.issuer, 16)
+    line(spec.title, 12)
+    for h in spec.header_lines:
+        line(h)
+    for name, amount in spec.items:
+        line(f"{name}    {amount:,}")
+    if spec.printed_total is not None:
+        line(f"TOTAL    {spec.printed_total:,}", 12)
+    for f in spec.footer_lines:
+        line(f)
+    doc.save(path)
+    doc.close()
+
+
 def generate(today: date | None = None) -> list[Path]:
     OUT.mkdir(parents=True, exist_ok=True)
     paths = []
@@ -58,6 +84,10 @@ def generate(today: date | None = None) -> list[Path]:
         p = OUT / spec.filename
         render(spec).save(p)
         paths.append(p)
+        if spec.pdf:
+            pdf_path = OUT / (Path(spec.filename).stem + ".pdf")
+            render_pdf(spec, pdf_path)
+            paths.append(pdf_path)
     return paths
 
 

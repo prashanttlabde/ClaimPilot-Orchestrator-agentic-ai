@@ -36,7 +36,9 @@ def get_pool() -> ConnectionPool:
             min_size=0,
             max_size=3,
             # pgbouncer in transaction mode cannot keep server-side prepared statements.
-            kwargs={"prepare_threshold": None},
+            # autocommit: every single statement costs ONE network round trip instead of three
+            # (BEGIN, statement, COMMIT); multi-statement work opts in with `conn.transaction()`.
+            kwargs={"prepare_threshold": None, "autocommit": True},
             open=True,
         )
     return _pool
@@ -55,6 +57,6 @@ atexit.register(close_pool)
 
 @contextmanager
 def get_conn() -> Iterator[psycopg.Connection]:
-    """Borrow a connection; commits on success, rolls back on error."""
+    """Borrow an autocommit connection. Wrap multi-statement work in `with conn.transaction():`."""
     with get_pool().connection() as conn:
         yield conn

@@ -227,3 +227,24 @@ def test_helpers():
 def test_guard_model_has_no_fallback_and_own_quota_pool():
     r, _ = make({PROMPT_GUARD: [ok("0.0001")]})
     assert call(r, model=PROMPT_GUARD).model_used == PROMPT_GUARD
+
+
+def test_vision_waits_up_to_30s_instead_of_failing_when_quota_is_temporarily_full():
+    spec = MODELS[QWEN_VISION]
+    r, clk = make({QWEN_VISION: [ok() for _ in range(spec.rpm)] + [ok("late")]})
+    for _ in range(spec.rpm):
+        r.call(agent="t", model=QWEN_VISION, messages=MSG, max_tokens=50, images=1)
+        clk.slept.clear()
+    clk.t += 40                                    # oldest request leaves the window in ~20 s
+    res = r.call(agent="t", model=QWEN_VISION, messages=MSG, max_tokens=50, images=1)
+    assert res.text == "late" and 0 < clk.slept[0] <= 30
+    assert [a.outcome for a in res.attempts][:2] == ["skipped_wait", "waiting"]
+
+
+def test_wait_beyond_30s_still_fails_over_to_needs_human():
+    spec = MODELS[QWEN_VISION]
+    r, clk = make({QWEN_VISION: [ok() for _ in range(spec.rpm)]})
+    for _ in range(spec.rpm):
+        r.call(agent="t", model=QWEN_VISION, messages=MSG, max_tokens=50, images=1)
+    with pytest.raises(QuotaExhausted):            # window full for ~60 s > 30 s cap
+        r.call(agent="t", model=QWEN_VISION, messages=MSG, max_tokens=50, images=1)

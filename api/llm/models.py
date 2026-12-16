@@ -54,3 +54,4 @@ FALLBACK: dict[str, list[str]] = {
 IMAGE_TOKENS = 2_048   # ARCHITECTURE §4: each image costs about this many input tokens
 MAX_IMAGES_PER_CALL = 2
 MAX_WAIT_S = 8.0       # longer than this and we fall back instead of sleeping (Vercel time budget)
+MAX_WAIT_LAST_RESORT_S = 30.0   # if EVERY model was skipped only for waiting, sleep on the shortest wait up to this

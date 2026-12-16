@@ -24,7 +24,7 @@ from typing import Any, Callable, Protocol, TypeVar
 import groq
 from pydantic import BaseModel, ValidationError
 
-from api.llm.models import (FALLBACK, IMAGE_TOKENS, MAX_IMAGES_PER_CALL, MAX_WAIT_S,
+from api.llm.models import (FALLBACK, IMAGE_TOKENS, MAX_IMAGES_PER_CALL, MAX_WAIT_LAST_RESORT_S, MAX_WAIT_S,
                             MODELS, ModelSpec)
 
 T = TypeVar("T", bound=BaseModel)
@@ -90,8 +90,8 @@ class RouterResult:
 
 class UsageStore(Protocol):
     def get(self, model: str, day: date) -> tuple[int, int]: ...
-    def add(self, model: str, day: date, requests: int, tokens: int) -> None: ...
-    def raise_requests_to(self, model: str, day: date, requests: int) -> None: ...
+    def add(self, model: str, day: date, requests: int, tokens: int, floor_requests: int | None = None) -> None:
+        """Add usage; `floor_requests` (from Groq's remaining-requests header) can only raise the count."""
 
 
 class MemoryUsageStore:
@@ -103,38 +103,44 @@ class MemoryUsageStore:
         r = self.rows.get((model, day), [0, 0])
         return r[0], r[1]
 
-    def add(self, model: str, day: date, requests: int, tokens: int) -> None:
+    def add(self, model: str, day: date, requests: int, tokens: int, floor_requests: int | None = None) -> None:
         r = self.rows.setdefault((model, day), [0, 0])
-        r[0] += requests
+        r[0] = max(r[0] + requests, floor_requests or 0)
         r[1] += tokens
-
-    def raise_requests_to(self, model: str, day: date, requests: int) -> None:
-        r = self.rows.setdefault((model, day), [0, 0])
-        r[0] = max(r[0], requests)
 
 
 class DbUsageStore:
-    """Daily counters in Neon (`model_usage`). Cold-start safe."""
+    """Daily counters in Neon (`model_usage`). Cold-start safe.
+
+    Why a cache and one upsert: every DB call is a network round trip (~0.5 s from far away), and
+    the router runs before every LLM call. Reads are cached for 60 s (response headers correct
+    drift anyway) and each call's usage is written with ONE upsert."""
+    TTL = 60.0
+
+    def __init__(self) -> None:
+        self._cache: dict[tuple[str, date], tuple[int, int, float]] = {}
+
     def get(self, model: str, day: date) -> tuple[int, int]:
+        hit = self._cache.get((model, day))
+        if hit and time.monotonic() - hit[2] < self.TTL:
+            return hit[0], hit[1]
         from api.db import get_conn
         with get_conn() as c:
-            row = c.execute("SELECT requests, tokens FROM model_usage WHERE model=%s AND day=%s",
-                            (model, day)).fetchone()
-        return (row[0], row[1]) if row else (0, 0)
+            row = c.execute("SELECT requests, tokens FROM model_usage WHERE model=%s AND day=%s", (model, day)).fetchone()
+        req, tok = (row[0], row[1]) if row else (0, 0)
+        self._cache[(model, day)] = (req, tok, time.monotonic())
+        return req, tok
 
-    def add(self, model: str, day: date, requests: int, tokens: int) -> None:
+    def add(self, model: str, day: date, requests: int, tokens: int, floor_requests: int | None = None) -> None:
         from api.db import get_conn
+        floor = floor_requests or 0
         with get_conn() as c:
-            c.execute("INSERT INTO model_usage (model, day, requests, tokens) VALUES (%s,%s,%s,%s) "
-                      "ON CONFLICT (model, day) DO UPDATE SET requests = model_usage.requests + EXCLUDED.requests, "
-                      "tokens = model_usage.tokens + EXCLUDED.tokens", (model, day, requests, tokens))
-
-    def raise_requests_to(self, model: str, day: date, requests: int) -> None:
-        from api.db import get_conn
-        with get_conn() as c:
-            c.execute("INSERT INTO model_usage (model, day, requests, tokens) VALUES (%s,%s,%s,0) "
-                      "ON CONFLICT (model, day) DO UPDATE SET requests = GREATEST(model_usage.requests, EXCLUDED.requests)",
-                      (model, day, requests))
+            row = c.execute(
+                "INSERT INTO model_usage (model, day, requests, tokens) VALUES (%s,%s,GREATEST(%s,%s),%s) "
+                "ON CONFLICT (model, day) DO UPDATE SET requests = GREATEST(model_usage.requests + %s, %s), "
+                "tokens = model_usage.tokens + %s RETURNING requests, tokens",
+                (model, day, requests, floor, tokens, requests, floor, tokens)).fetchone()
+        self._cache[(model, day)] = (row[0], row[1], time.monotonic())
 
 
 # ───────────────────────── helpers ─────────────────────────
@@ -272,8 +278,6 @@ class ModelRouter:
             reset_requests_s=parse_duration(h.get("x-ratelimit-reset-requests")),
             reset_tokens_s=parse_duration(h.get("x-ratelimit-reset-tokens")),
         )
-        if hr.remaining_requests is not None:   # Groq's request limit is per day
-            self.usage.raise_requests_to(model, self.today(), max(spec.rpd - hr.remaining_requests, 0))
         if hr.remaining_tokens is not None and hr.reset_tokens_s is not None:
             bucket.hint = (hr.remaining_tokens, self.clock() + hr.reset_tokens_s)
         return hr
@@ -321,28 +325,44 @@ class ModelRouter:
                    reasoning_effort: str | None) -> RouterResult:
         est = estimate_tokens(messages, images) + max_tokens
         attempts: list[Attempt] = []
-        for m in [model, *FALLBACK.get(model, [])]:
-            spec = MODELS[m]
-            if images and not spec.vision:
-                continue                                 # a text model can't read the pixels
+        waits: dict[str, float] = {}
+        chain = [m for m in [model, *FALLBACK.get(model, [])] if not (images and not MODELS[m].vision)]
+        for m in chain:
             if self.daily_exhausted(m, est):
                 attempts.append(Attempt(m, "skipped_quota", "daily RPD/TPD would be exceeded"))
                 continue
             wait = self.buckets[m].wait_needed(est)
             if wait > MAX_WAIT_S:
+                waits[m] = wait
                 attempts.append(Attempt(m, "skipped_wait", f"would wait {wait:.1f}s (> {MAX_WAIT_S:.0f}s)"))
                 continue
-            if wait > 0:
-                self.sleep(wait)
-            for try_no in (1, 2):                        # one retry on 429, then fall back
-                outcome = self._try_model(m, model, messages, max_tokens, schema, tools,
-                                          reasoning_effort, est, attempts)
-                if isinstance(outcome, RouterResult):
-                    return outcome
-                if outcome is None or try_no == 2:
-                    break                                # not retryable here -> next model
-                self.sleep(outcome)                      # outcome = seconds to honour from retry-after
+            res = self._attempt(m, model, wait, messages, max_tokens, schema, tools, reasoning_effort, est, attempts)
+            if res is not None:
+                return res
+        # Last resort: nothing was usable now, but some model only needs a short wait (typical for
+        # vision, which has no fallback). Sleeping beats failing the node; still bounded for serverless.
+        best = min(waits, key=waits.get, default=None)
+        if best is not None and waits[best] <= MAX_WAIT_LAST_RESORT_S:
+            attempts.append(Attempt(best, "waiting", f"last resort: sleeping {waits[best]:.1f}s for quota"))
+            res = self._attempt(best, model, waits[best], messages, max_tokens, schema, tools, reasoning_effort, est, attempts)
+            if res is not None:
+                return res
         raise QuotaExhausted(f"No model could serve {agent!r} (requested {model}); see attempts.", attempts)
+
+    def _attempt(self, m: str, requested: str, wait: float, messages: list[dict], max_tokens: int,
+                 schema: type[BaseModel] | None, tools: list | None, reasoning_effort: str | None,
+                 est: int, attempts: list[Attempt]) -> RouterResult | None:
+        """Sleep if needed, then call model `m`; one retry on a short 429. None = move on."""
+        if wait > 0:
+            self.sleep(wait)
+        for try_no in (1, 2):
+            outcome = self._try_model(m, requested, messages, max_tokens, schema, tools, reasoning_effort, est, attempts)
+            if isinstance(outcome, RouterResult):
+                return outcome
+            if outcome is None or try_no == 2:
+                return None
+            self.sleep(outcome)                      # outcome = seconds to honour from retry-after
+        return None
 
     def _try_model(self, m: str, requested: str, messages: list[dict], max_tokens: int,
                    schema: type[BaseModel] | None, tools: list | None, reasoning_effort: str | None,
@@ -387,8 +407,9 @@ class ModelRouter:
         usage = resp.usage
         p_tok, c_tok = usage.prompt_tokens, usage.completion_tokens
         event[1] = float(p_tok + c_tok)                  # replace the estimate with the truth
-        self.usage.add(m, self.today(), 1, p_tok + c_tok)
         headroom = self.sync_from_headers(m, raw.headers, event)
+        floor = (spec.rpd - headroom.remaining_requests) if headroom.remaining_requests is not None else None
+        self.usage.add(m, self.today(), 1, p_tok + c_tok, floor)   # Groq's request limit is per day
         hdrs = _headers_dict(raw.headers)
         attempts.append(Attempt(m, "ok", "", 200, hdrs))
         msg = resp.choices[0].message

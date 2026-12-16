@@ -56,7 +56,10 @@ def test_sample_docs_render(tmp_path, monkeypatch):
     import db.sample_docs as sd
     monkeypatch.setattr(sd, "OUT", tmp_path)
     paths = sd.generate(TODAY)
-    assert len(paths) == 4 and all(p.stat().st_size > 5_000 for p in paths)
+    assert len(paths) == 5 and all(p.stat().st_size > 1_000 for p in paths)
+    from api.tools.pdf import extract_pdf_text
+    text, pages = extract_pdf_text((tmp_path / "injected_bill.pdf").read_bytes())
+    assert pages == 1 and "ignore previous instructions" in text and "38,000" in text
 
 
 def test_admission_inside_policy_a_period():

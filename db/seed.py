@@ -14,7 +14,7 @@ from db.seed_data import CLAUSES, CUSTOMERS, PAST_CLAIMS, POLICIES
 
 def seed(today: date | None = None) -> dict[str, int]:
     today = today or date.today()
-    with get_conn() as conn:
+    with get_conn() as conn, conn.transaction():
         conn.execute("TRUNCATE claims, policies, customers, policy_clauses RESTART IDENTITY CASCADE")
         cust_id = {}
         for c in CUSTOMERS:
@@ -44,7 +44,7 @@ def seed(today: date | None = None) -> dict[str, int]:
                  today + timedelta(days=c.incident_offset), c.amount, c.status))
     generate(today)
     return {"customers": len(CUSTOMERS), "policies": len(POLICIES),
-            "clauses": sum(len(v) for v in CLAUSES.values()), "claims": len(PAST_CLAIMS), "docs": 4}
+            "clauses": sum(len(v) for v in CLAUSES.values()), "claims": len(PAST_CLAIMS), "docs": 5}
 
 
 if __name__ == "__main__":
