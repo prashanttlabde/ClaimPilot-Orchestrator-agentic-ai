@@ -1,0 +1,10 @@
+fastapi
+uvicorn
+groq
+pydantic>=2
+psycopg[binary]
+psycopg-pool
+pypdf
+pymupdf
+pillow
+python-multipart
