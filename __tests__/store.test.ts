@@ -81,6 +81,23 @@ describe("run store", () => {
     expect(useRunStore.getState().playing).toBe(true);      // stays armed so it resumes after the decision
   });
 
+  test("a second play() while a step is in flight does not stall the run (poller + decide race)", async () => {
+    const calls: string[] = [];
+    let release: (v: unknown) => void = () => {};
+    mocked.step
+      .mockImplementationOnce(() => new Promise((res) => { release = res; calls.push("slow"); }) as never)
+      .mockImplementation(async () => { calls.push("next"); return { run_id: "r1", status: "completed", node: "triage", node_status: "done", summary: "" } as never; });
+    mocked.getRun.mockResolvedValue(run({ status: "running", cursor: 1, steps: [step("guard")] }));
+    const a = useRunStore.getState().play();                // loop A: its step is in flight
+    await vi.advanceTimersByTimeAsync(10);
+    const b = useRunStore.getState().play();                // loop B starts while A's step is still running (what the poller does)
+    await vi.advanceTimersByTimeAsync(10);
+    release({ run_id: "r1", status: "running", node: "guard", node_status: "done", summary: "" });
+    await vi.advanceTimersByTimeAsync(5000);
+    await Promise.all([a, b]);
+    expect(calls).toEqual(["slow", "next"]);               // B carried on after A's step finished
+  });
+
   test("pause cancels the loop between nodes", async () => {
     mocked.step.mockResolvedValue({ run_id: "r1", status: "running", node: "guard", node_status: "done", summary: "" });
     mocked.getRun.mockResolvedValue(run({ status: "running", cursor: 1 }));

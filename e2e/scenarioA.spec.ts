@@ -1,5 +1,8 @@
 import { expect, test } from "@playwright/test";
 
+// These specs exercise Live mode even when the quota check would auto-enable Replay.
+test.beforeEach(({ page }) => page.addInitScript(() => localStorage.setItem("cp-replay", "0")));
+
 const SHOTS = process.env.SHOT_DIR;
 
 // Uses ~10 live Groq requests. M4 acceptance: scenario A animates to the review node and every node has a real inspector.

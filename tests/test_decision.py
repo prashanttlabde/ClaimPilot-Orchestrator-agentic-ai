@@ -12,7 +12,6 @@ ELIGIBLE = 48250  # computed payable in scenario A
 def _pin(monkeypatch):
     monkeypatch.setenv("DEMO_OFFICER_PIN", PIN)
     monkeypatch.setattr(index, "load_dotenv", lambda *a, **k: None)
-    index._FAILS.clear()
 
 
 def blocked_run(extra=None, ext=A_EXT, triage=TRIAGE_CLAIM, scenario="A", synth=None):

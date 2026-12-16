@@ -1,5 +1,8 @@
 import { expect, test } from "@playwright/test";
 
+// These specs exercise Live mode even when the quota check would auto-enable Replay.
+test.beforeEach(({ page }) => page.addInitScript(() => localStorage.setItem("cp-replay", "0")));
+
 const SHOTS = process.env.SHOT_DIR;
 const shot = async (page: import("@playwright/test").Page, name: string) => { if (SHOTS) await page.screenshot({ path: `${SHOTS}/${name}.png`, fullPage: true }); };
 

@@ -1,4 +1,5 @@
 "use client";
+import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { WorkflowCanvas } from "@/components/canvas/WorkflowCanvas";
@@ -23,9 +24,12 @@ export default function RunPage() {
   const run = useRunStore((s) => s.run);
   const error = useRunStore((s) => s.error);
   const selected = useRunStore((s) => s.selected);
+  const mode = useRunStore((s) => s.mode);
+  const replayDecision = useRunStore((s) => s.replayDecision);
 
   useEffect(() => {
-    void useRunStore.getState().load(id);
+    const replay = new URLSearchParams(window.location.search).get("replay") === "1";
+    void (replay ? useRunStore.getState().loadReplay(id) : useRunStore.getState().load(id));
     return () => useRunStore.getState().dispose();
   }, [id]);
 
@@ -45,6 +49,7 @@ export default function RunPage() {
 
   async function reset() {
     if (!run) return;
+    if (mode === "replay") { useRunStore.getState().replayReset(); return; }
     setResetting(true);
     try {
       const { run_id } = await api.createRun(run.state.scenario, run.state.scenario === "D" ? run.state.customer_message ?? undefined : undefined);
@@ -62,10 +67,18 @@ export default function RunPage() {
       {error && (
         <Banner tone="red">
           <b>Something went wrong:</b> {error}{" "}
+          {/(429|quota|limit)/i.test(error) && <Link href="/?replay=1" className="underline">Switch to Replay mode</Link>}{" "}
           <button type="button" className="ml-2 underline" onClick={() => { useRunStore.setState({ error: null }); void useRunStore.getState().refresh(); }}>Dismiss and reload</button>
         </Banner>
       )}
-      {run?.status === "awaiting_human" && (
+      {mode === "replay" && (
+        <Banner tone="amb"><b>Replay of a recorded run.</b> No model is being called; steps appear with their recorded timings (capped at 4 s each).</Banner>
+      )}
+      {run?.status === "awaiting_human" && mode === "replay" && (
+        <Banner tone="acc"><b>Waiting for the claims officer (recorded).</b> In the recording the officer decided{" "}
+          <b data-testid="recorded-decision">{replayDecision()?.action?.replace("_", " ") ?? "…"}</b>{replayDecision()?.overridden ? " (overriding the AI)" : ""}. Press Run to continue.</Banner>
+      )}
+      {run?.status === "awaiting_human" && mode === "live" && (
         <Banner tone="acc"><b>Waiting for claims officer.</b> Execution is paused here: nothing customer-facing is sent until a human decides.{" "}
           <button type="button" data-testid="open-review" className="ml-2 min-h-9 rounded-lg border border-acc bg-acc px-3 text-sm font-semibold text-white" onClick={() => useRunStore.getState().openReview()}>Open review</button></Banner>
       )}

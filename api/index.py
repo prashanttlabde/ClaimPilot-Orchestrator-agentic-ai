@@ -16,16 +16,17 @@ from typing import Any
 import hmac
 import os
 import re
-import time
 from typing import Literal
 
 from dotenv import load_dotenv
-from fastapi import Depends, FastAPI, HTTPException, Request, Response
+from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, Response, UploadFile
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
 from api.agents.base import Ctx
 from api.graph import executor
+from api.ratelimit import (Limiter, PgLimiter, enforce_run_limit, pin_throttled, record_pin_failure)
+from api.tools.uploads import UploadError, validate_upload
 from api.graph.decision import DecisionError, record_decision
 from api.graph.scenarios import SAMPLE_DIR, SCENARIOS, build_run
 from api.graph.store import PgRunStore, RunBusy, RunNotFound
@@ -37,6 +38,10 @@ app = FastAPI(docs_url="/api/py/docs", openapi_url="/api/py/openapi.json")
 # Dependencies are functions so tests can swap them via app.dependency_overrides.
 def get_store() -> Any:
     return PgRunStore()
+
+
+def get_limiter() -> Limiter:
+    return PgLimiter()
 
 
 def get_ctx() -> Ctx:
@@ -58,26 +63,18 @@ class DecisionBody(BaseModel):
 
 
 # Demo officer gate: a shared PIN from DEMO_OFFICER_PIN (server-side only). It is a demo guard against
-# strangers on a public URL, not authentication; production would use SSO and roles. Failed attempts
-# are throttled per client IP (in memory: best effort on serverless, M8 adds the Neon-backed limit).
-_FAILS: dict[str, list[float]] = {}
-MAX_FAILS, FAIL_WINDOW_S = 5, 600
-
-
-def check_officer_pin(request: Request, pin: str) -> None:
+# strangers on a public URL, not authentication; production would use SSO and roles. Wrong attempts are
+# throttled per client (5 per 10 minutes) with the Neon-backed limiter in api/ratelimit.py.
+def check_officer_pin(request: Request, pin: str, limiter: Limiter) -> None:
     load_dotenv(".env.local")
     expected = os.environ.get("DEMO_OFFICER_PIN", "")
     if not expected:
         raise HTTPException(503, "Officer PIN is not configured on the server.")
-    ip = request.client.host if request.client else "unknown"
-    now = time.monotonic()
-    recent = [t for t in _FAILS.get(ip, []) if now - t < FAIL_WINDOW_S]
-    if len(recent) >= MAX_FAILS:
+    if pin_throttled(request, limiter):
         raise HTTPException(429, "Too many wrong PIN attempts. Try again in a few minutes.")
     if not hmac.compare_digest(pin.encode(), expected.encode()):
-        _FAILS[ip] = recent + [now]
+        record_pin_failure(request, limiter)
         raise HTTPException(401, "Wrong officer PIN.")
-    _FAILS.pop(ip, None)
 
 
 @app.get("/api/py/health")
@@ -92,7 +89,9 @@ def scenarios() -> dict[str, Any]:
 
 
 @app.post("/api/py/runs")
-def create_run(body: CreateRun, store: Any = Depends(get_store)) -> dict[str, Any]:
+def create_run(body: CreateRun, request: Request, store: Any = Depends(get_store),
+               limiter: Limiter = Depends(get_limiter)) -> dict[str, Any]:
+    enforce_run_limit(request, limiter)
     if body.scenario not in SCENARIOS:
         raise HTTPException(422, f"scenario must be one of {sorted(SCENARIOS)}")
     state, docs = build_run(body.scenario, date.today(), body.message if body.scenario == "D" else None)
@@ -119,7 +118,7 @@ def get_run(run_id: str, store: Any = Depends(get_store)) -> dict[str, Any]:
         raise HTTPException(404, "run not found")
     state = h.state.model_dump(mode="json", exclude={"pii_map"})     # the token->PII map never leaves the server
     return {"run_id": h.id, "status": h.status, "intent": h.intent, "state": state, "steps": h.steps,
-            "total_tokens": h.total_tokens, "total_cost_usd": h.total_cost, "graph": GRAPH}
+            "total_tokens": h.total_tokens, "total_cost_usd": h.total_cost, "is_recording": h.is_recording, "graph": GRAPH}
 
 
 @app.get("/api/py/samples/{filename}")
@@ -132,9 +131,10 @@ def sample_file(filename: str) -> FileResponse:
 
 
 @app.post("/api/py/runs/{run_id}/decision")
-def decide(run_id: str, body: DecisionBody, request: Request, store: Any = Depends(get_store)) -> dict[str, Any]:
+def decide(run_id: str, body: DecisionBody, request: Request, store: Any = Depends(get_store),
+           limiter: Limiter = Depends(get_limiter)) -> dict[str, Any]:
     """The human decision. PIN first (so a stranger learns nothing about the run), then the business rules."""
-    check_officer_pin(request, body.pin)
+    check_officer_pin(request, body.pin, limiter)
     try:
         return record_decision(store, run_id, action=body.action, note=body.note, payable_amount=body.payable_amount)
     except RunNotFound:
@@ -166,3 +166,30 @@ def observability() -> dict[str, Any]:
     """Aggregates for /observability (api/stats.py). Public and read-only: no run content, only counts and timings."""
     from api.stats import collect
     return collect()
+
+
+@app.get("/api/py/recordings")
+def recordings() -> dict[str, Any]:
+    """Recorded runs for Replay mode, plus whether live quota is healthy (the UI recommends Replay when it is not)."""
+    from api.recordings import status
+    return status()
+
+
+@app.post("/api/py/runs/upload")
+async def create_upload_run(request: Request, message: str = Form(..., min_length=1, max_length=500),
+                            files: list[UploadFile] = File(...), store: Any = Depends(get_store),
+                            limiter: Limiter = Depends(get_limiter)) -> dict[str, Any]:
+    """A run from the visitor's own (synthetic) documents. Everything is validated before any model sees it."""
+    enforce_run_limit(request, limiter)
+    from api.tools.uploads import MAX_FILE_BYTES
+    if len(files) > 3:
+        raise HTTPException(422, "At most 3 files per run.")
+    raw = [(f.filename or "file", await f.read(MAX_FILE_BYTES + 1)) for f in files]
+    try:
+        clean = validate_upload(raw)
+    except UploadError as e:
+        raise HTTPException(e.status, e.message)
+    from api.graph.scenarios import build_run_from_files
+    state, docs = build_run_from_files("U", "upload", message.strip(), clean, date.today())
+    store.create(state, docs)
+    return {"run_id": state.run_id, "status": "created", "plan": state.plan, "graph": GRAPH}

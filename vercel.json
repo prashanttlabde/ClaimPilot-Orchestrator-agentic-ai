@@ -1,7 +1,9 @@
 {
   "functions": {
     "api/index.py": {
-      "maxDuration": 60
+      "maxDuration": 60,
+      "includeFiles": "{api/agents/prompts/**,db/sample_docs/**}",
+      "excludeFiles": "{node_modules/**,.next/**,.venv/**,e2e/**,docs/**,test-results/**,__tests__/**}"
     }
   },
   "rewrites": [

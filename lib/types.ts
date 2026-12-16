@@ -65,6 +65,7 @@ export interface RunResponse {
   steps: StepRow[];
   total_tokens: number;
   total_cost_usd: number;
+  is_recording?: boolean;
 }
 
 export interface StepResult {

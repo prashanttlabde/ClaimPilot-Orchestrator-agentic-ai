@@ -2,6 +2,7 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { api } from "@/lib/api";
+import { recordingFor, useModeStore } from "@/lib/mode";
 import { SCENARIOS } from "@/lib/scenarios";
 
 const COST: Record<string, string> = {
@@ -15,8 +16,16 @@ export function ScenarioCards() {
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
+  const { replay, recordings } = useModeStore();
+
   async function start(key: string) {
     setBusy(key); setError(null);
+    if (replay) {                                   // Replay: open the recording, no run is created and no model is called
+      const rec = recordingFor(recordings, key);
+      if (!rec) { setError(`No recording for scenario ${key} yet.`); setBusy(null); return; }
+      router.push(`/run/${rec.run_id}?replay=1`);
+      return;
+    }
     try {
       const { run_id } = await api.createRun(key);
       router.push(`/run/${run_id}`);
@@ -44,10 +53,10 @@ export function ScenarioCards() {
               </div>
             )}
             <p className="mt-3 text-sm">{s.expected}</p>
-            <p className="mt-1 font-mono text-xs text-mute">{COST[s.key]}</p>
+            <p className="mt-1 font-mono text-xs text-mute">{replay ? "recorded · no model calls" : COST[s.key]}</p>
             <button type="button" onClick={() => start(s.key)} disabled={busy !== null}
               className="mt-4 min-h-11 rounded-[10px] bg-acc px-4 text-sm font-semibold text-white disabled:opacity-50">
-              {busy === s.key ? "Starting…" : `Start scenario ${s.key}`}
+              {busy === s.key ? "Starting…" : `${replay ? "Replay" : "Start"} scenario ${s.key}`}
             </button>
           </li>
         ))}

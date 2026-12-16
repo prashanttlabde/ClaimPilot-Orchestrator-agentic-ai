@@ -34,6 +34,7 @@ class Handle:
     decisions: list[dict[str, Any]] = field(default_factory=list)
     total_tokens: int = 0
     total_cost: float = 0.0
+    is_recording: bool = False
     _sink: Any = None                      # Postgres connection, or None for memory
 
     def add_step(self, row: dict[str, Any]) -> None:
@@ -140,14 +141,15 @@ class PgRunStore:
     def get(self, run_id: str) -> Handle:
         from api.db import get_conn
         with get_conn() as c:
-            row = c.execute("SELECT status, intent, state, total_tokens, total_cost_usd FROM runs WHERE id=%s",
+            row = c.execute("SELECT status, intent, state, total_tokens, total_cost_usd, is_recording FROM runs WHERE id=%s",
                             (run_id,)).fetchone()
             if not row:
                 raise RunNotFound(run_id)
             cols = ("node_id", "agent", "model", "prompt_version", "status", "input", "output", "prompt_tokens",
                     "completion_tokens", "latency_ms", "cost_usd", "fallback_used", "error", "summary", "logs", "headroom")
             steps = c.execute(f"SELECT {', '.join(cols)} FROM run_steps WHERE run_id=%s ORDER BY id", (run_id,)).fetchall()
-        h = Handle(run_id, row[0], row[1], RunState.model_validate(row[2]), total_tokens=row[3], total_cost=float(row[4]))
+        h = Handle(run_id, row[0], row[1], RunState.model_validate(row[2]), total_tokens=row[3], total_cost=float(row[4]),
+                   is_recording=row[5])
         h.steps = [{k: (float(v) if k == "cost_usd" else v) for k, v in zip(cols, s)} for s in steps]
         return h
 

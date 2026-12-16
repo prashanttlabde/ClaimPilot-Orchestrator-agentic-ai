@@ -97,6 +97,17 @@ class Recommendation(BaseModel):
     reasons: list[str] = Field(max_length=4)
     confidence: float = Field(ge=0, le=1)
 
+    @field_validator("reasons", mode="before")
+    @classmethod
+    def _split_glued_reasons(cls, v: object) -> object:
+        """Models sometimes glue two list items into one string ('a","b'); split them back so the UI shows separate bullets."""
+        if not isinstance(v, list):
+            return v
+        out: list[str] = []
+        for r in v:
+            out += [p.strip(' "') for p in re.split(r'"\s*,\s*"', r)] if isinstance(r, str) else [r]
+        return out
+
 
 class PlanOut(BaseModel):
     plan: list[str]

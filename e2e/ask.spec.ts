@@ -1,5 +1,8 @@
 import { expect, test } from "@playwright/test";
 
+// These specs exercise Live mode even when the quota check would auto-enable Replay.
+test.beforeEach(({ page }) => page.addInitScript(() => localStorage.setItem("cp-replay", "0")));
+
 const SHOTS = process.env.SHOT_DIR;
 
 // Uses ~7 live Groq requests. M6 acceptance: the chat box answers from a cited clause; confidence and citations are visible.

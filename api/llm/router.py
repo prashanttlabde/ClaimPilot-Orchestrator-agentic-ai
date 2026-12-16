@@ -397,6 +397,11 @@ class ModelRouter:
             if e.status_code >= 500:
                 attempts.append(Attempt(m, "server_error", f"{e.status_code}: {body}", e.status_code, hdrs))
                 return None
+            if e.status_code == 400 and "tool_use_failed" in str(body):
+                # The model produced a malformed tool call (e.g. a misspelt tool name). That is this model's
+                # failure, not ours: try the next model in the chain instead of failing the whole node.
+                attempts.append(Attempt(m, "error", f"{e.status_code} tool_use_failed: {str(body)[:300]}", e.status_code, hdrs))
+                return None
             attempts.append(Attempt(m, "error", f"{e.status_code}: {body}", e.status_code, hdrs))
             raise CallFailed(f"Groq rejected the call to {m}: HTTP {e.status_code} {body}", attempts) from e
         except groq.APIConnectionError as e:

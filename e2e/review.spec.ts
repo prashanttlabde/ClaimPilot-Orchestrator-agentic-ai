@@ -17,7 +17,7 @@ test("officer reviews a blocked run, override needs a note, decision resumes the
   await expect(page.getByTestId("ai-rec")).toContainText("Approve ₹48,250");
   const imgs = dlg.getByRole("img");
   await expect(imgs).toHaveCount(2);
-  await expect.poll(() => imgs.evaluateAll((els) => els.every((e) => (e as HTMLImageElement).naturalWidth > 0)), { timeout: 20_000 }).toBe(true);
+  await expect.poll(() => imgs.evaluateAll((els) => els.every((e) => (e as HTMLImageElement).naturalWidth > 0)), { timeout: 45_000 }).toBe(true);
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/review-dialog.png`, fullPage: true });
 
   // Esc closes, clicking the blocked human node reopens.

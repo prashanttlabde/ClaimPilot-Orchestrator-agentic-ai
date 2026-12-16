@@ -261,3 +261,13 @@ def test_vision_call_still_never_falls_back_to_text_models():
     r, _ = make({QWEN_VISION: [rate_limit("1"), rate_limit("1")], GPT_OSS_120B: [ok()]})
     with pytest.raises(QuotaExhausted):
         call(r, model=QWEN_VISION, images=1)
+
+
+def test_malformed_tool_call_moves_to_the_next_model_instead_of_failing():
+    req = httpx.Request("POST", "https://api.groq.com/x")
+    bad = groq.APIStatusError("bad", response=httpx.Response(400, request=req),
+                              body={"error": {"code": "tool_use_failed", "message": "attempted to call tool 'searchPolicy_clauses'"}})
+    r, _ = make({GPT_OSS_20B: [bad], QWEN_VISION: [ok("fine")]})
+    res = call(r, model=GPT_OSS_20B, tools=[{"type": "function", "function": {"name": "t"}}])
+    assert res.model_used == QWEN_VISION and res.fallback_used
+    assert [(a.model, a.outcome) for a in res.attempts][:1] == [(GPT_OSS_20B, "error")] and "tool_use_failed" in res.attempts[0].detail

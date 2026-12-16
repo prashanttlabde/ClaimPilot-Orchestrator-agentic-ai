@@ -2,6 +2,7 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { api } from "@/lib/api";
+import { useModeStore } from "@/lib/mode";
 
 export const ASK_MAX = 500;
 const SUGGESTIONS = ["Is cataract surgery covered in my first policy year?", "What is the waiting period for pre-existing conditions?", "Does my motor policy cover tyre damage?"];
@@ -9,6 +10,7 @@ const SUGGESTIONS = ["Is cataract surgery covered in my first policy year?", "Wh
 /** "Ask about your policy" (UI_UX §2). Creates a scenario D run with the typed question; the Guard masks PII and scans it first. */
 export function AskBox() {
   const router = useRouter();
+  const replay = useModeStore((s) => s.replay);
   const [q, setQ] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -40,10 +42,11 @@ export function AskBox() {
       </div>
       <div className="mt-3 flex items-center justify-between gap-3">
         <span id="ask-count" className={`text-xs ${tooLong ? "text-red" : "text-mute"}`}>{q.length}/{ASK_MAX}</span>
-        <button type="submit" disabled={busy || !q.trim() || tooLong} className="min-h-11 rounded-[10px] bg-acc px-4 text-sm font-semibold text-white disabled:opacity-50">
+        <button type="submit" disabled={busy || replay || !q.trim() || tooLong} className="min-h-11 rounded-[10px] bg-acc px-4 text-sm font-semibold text-white disabled:opacity-50">
           {busy ? "Starting…" : "Ask"}
         </button>
       </div>
+      {replay && <p className="mt-2 text-sm text-mute">Free-text questions need Live mode. Switch off Replay above, or replay scenario D.</p>}
       {error && <p role="alert" className="mt-2 text-sm text-red">Could not start the run: {error}</p>}
     </form>
   );

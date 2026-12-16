@@ -12,6 +12,7 @@ import json
 from api.agents.base import Ctx, NodeResult, CoverageAnswer, ask, coverage_schema, load_prompt, messages_for_display
 from api.graph.state import RunState
 from api.llm.models import GPT_OSS_20B
+from api.llm.router import CallFailed, QuotaExhausted
 from api.tools.clause_search import SEARCH_TOOL, clamp_k, parse_tool_call
 
 PRODUCT = {"health": "Health Indemnity", "motor": "Private Car Package", "travel": "Travel"}
@@ -33,10 +34,16 @@ def run(state: RunState, ctx: Ctx) -> NodeResult:
     user = f"<customer_message>\n{question}\n</customer_message>\nProduct: {product or 'unknown'}"
     routers, logs = [], []
 
-    r1, msgs1 = ask(ctx, agent="policy_rag", model=GPT_OSS_20B, prompt=prompt, user=user,
-                    schema=None, tools=[SEARCH_TOOL], max_tokens=300)
-    routers.append(r1)
-    args = parse_tool_call(r1.tool_calls[0]) if r1.tool_calls else {}
+    try:
+        r1, msgs1 = ask(ctx, agent="policy_rag", model=GPT_OSS_20B, prompt=prompt, user=user,
+                        schema=None, tools=[SEARCH_TOOL], max_tokens=300)
+        routers.append(r1)
+        args = parse_tool_call(r1.tool_calls[0]) if r1.tool_calls else {}
+    except (CallFailed, QuotaExhausted) as e:
+        # No model could make a valid tool call (quota, or every fallback emitted a malformed one). Retrieval does not
+        # need the model, so run it ourselves and let the answer round decide whether the clauses are enough.
+        logs += [f"tool round failed: {a.model} {a.outcome} {a.detail[:120]}" for a in e.attempts] or [f"tool round failed: {e}"]
+        args = {}
     if args.get("query"):
         logs.append(f"model called search_policy_clauses({args})")
         query, k = args["query"], clamp_k(args.get("k"))

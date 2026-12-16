@@ -7,6 +7,7 @@
  */
 import { create } from "zustand";
 import { api, ApiError } from "./api";
+import { recordedDecision, replayDelay, truncateRun } from "./replay";
 import { STOPPING, TERMINAL, type DecisionAction, type RunResponse, type StepResult } from "./types";
 
 export type TabKey = "in" | "out" | "prompt" | "model" | "logs";
@@ -24,8 +25,13 @@ interface RunStore {
   error: string | null;
   reviewOpen: boolean;
   notice: string | null;          // toast text, e.g. "Decision recorded · audit #12"
-  mode: "live" | "replay";        // "replay" is set by Replay mode (M8); never claim "live" for a recording
+  mode: "live" | "replay";
+  replayFull: RunResponse | null; // the whole recording while mode === "replay"
+  replayK: number;                // how many recorded steps are revealed        // "replay" is set by Replay mode (M8); never claim "live" for a recording
   load: (runId: string) => Promise<void>;
+  loadReplay: (runId: string) => Promise<void>;
+  replayReset: () => void;
+  replayDecision: () => { action: string; overridden: boolean } | null;
   refresh: () => Promise<RunResponse | null>;
   stepOnce: () => Promise<StepResult | null>;
   play: () => Promise<void>;
@@ -58,11 +64,12 @@ export const useRunStore = create<RunStore>((set, get) => {
 
   return {
     runId: null, run: null, running: null, playing: false, selected: null, pinned: false, tab: "out",
-    error: null, reviewOpen: false, notice: null, mode: "live",
+    error: null, reviewOpen: false, notice: null, mode: "live", replayFull: null, replayK: 0,
 
     async load(runId) {
       token++; stopPolling();
-      set({ runId, run: null, running: null, playing: false, selected: null, pinned: false, error: null, reviewOpen: false, notice: null });
+      set({ runId, run: null, running: null, playing: false, selected: null, pinned: false, error: null, reviewOpen: false, notice: null,
+            mode: "live", replayFull: null, replayK: 0 });
       try {
         const run = await api.getRun(runId);
         set({ run });
@@ -72,7 +79,29 @@ export const useRunStore = create<RunStore>((set, get) => {
       }
     },
 
+    /** Load a recording and show it as a fresh run; steps are revealed by stepOnce/play with their recorded timings. */
+    async loadReplay(runId) {
+      token++; stopPolling();
+      set({ runId, run: null, running: null, playing: false, selected: null, pinned: false, error: null, reviewOpen: false, notice: null,
+            mode: "replay", replayFull: null, replayK: 0 });
+      try {
+        const full = await api.getRun(runId);
+        if (!full.is_recording) throw new Error("This run is not a recording, so it cannot be replayed.");
+        set({ replayFull: full, replayK: 0, run: truncateRun(full, 0) });
+      } catch (e) {
+        set({ error: e instanceof ApiError && e.status === 404 ? "Recording not found." : String(e instanceof Error ? e.message : e) });
+      }
+    },
+    replayReset() {
+      const full = get().replayFull;
+      if (!full) return;
+      token++;
+      set({ replayK: 0, run: truncateRun(full, 0), running: null, playing: false, selected: null, pinned: false });
+    },
+    replayDecision() { const f = get().replayFull; return f ? recordedDecision(f) : null; },
+
     async refresh() {
+      if (get().mode === "replay") return get().run;
       const id = get().runId;
       if (!id) return null;
       try {
@@ -86,6 +115,16 @@ export const useRunStore = create<RunStore>((set, get) => {
     },
 
     async stepOnce() {
+      if (get().mode === "replay") {
+        const { replayFull: full, replayK: k, running } = get();
+        if (!full || running || k >= full.steps.length) return null;
+        const next = full.steps[k];
+        set({ running: next.node_id });
+        await sleep(replayDelay(next));
+        const run = truncateRun(full, k + 1);
+        set({ run, replayK: k + 1, running: null, ...(get().pinned ? {} : { selected: next.node_id }) });
+        return { run_id: run.run_id, status: run.status, node: next.node_id, node_status: next.status, summary: next.summary ?? "" };
+      }
       const { runId, run, running } = get();
       if (!runId || !run || running || TERMINAL.includes(run.status)) return null;
       const node = run.state.plan[run.state.cursor] ?? null;
@@ -123,6 +162,9 @@ export const useRunStore = create<RunStore>((set, get) => {
     async play() {
       const my = ++token;
       set({ playing: true });
+      // An older loop (cancelled by the token bump above) may still have a request in flight. Wait for it to land
+      // instead of starting a step that stepOnce would refuse; otherwise both loops would exit and the run would stall.
+      while (get().running && token === my) await sleep(100);
       while (token === my) {
         const r = await get().stepOnce();
         if (!r || STOPPING.includes(r.status)) break;
@@ -130,14 +172,15 @@ export const useRunStore = create<RunStore>((set, get) => {
       }
       if (token === my) {
         const status = get().run?.status;
-        set({ playing: status === "awaiting_human" && !get().error });   // stay "playing" while blocked so we resume after the decision
+        // Live: stay "playing" while blocked so the loop resumes after the officer decides. Replay: stop; the viewer presses Run.
+        set({ playing: get().mode === "live" && status === "awaiting_human" && !get().error });
       }
     },
 
     pause() { token++; set({ playing: false }); },
 
     select(id, pinned = true) {
-      const waiting = get().run?.status === "awaiting_human";
+      const waiting = get().run?.status === "awaiting_human" && get().mode === "live";
       set({ selected: id, pinned: id === null ? false : pinned, ...(id === "human_review" && waiting ? { reviewOpen: true } : {}) });
     },
     openReview() { set({ reviewOpen: true }); },

@@ -95,3 +95,10 @@ def test_evaluate_missing_policy_and_missing_fields():
     assert evaluate_claim(fields(), None, [], "health", D).rules[0].rule == "policy_found"
     ev = evaluate_claim(fields(admission_date=None, printed_total=None, items_sum=0), policy(), [], "health", D)
     assert [r.rule for r in ev.rules if not r.passed] == ["required_fields_present"]
+
+
+def test_recommendation_splits_glued_reasons():
+    from api.agents.base import Recommendation
+    r = Recommendation(action="request_info", reasons=['Totals differ", "Filed inside waiting period'], confidence=0.8)
+    assert r.reasons == ["Totals differ", "Filed inside waiting period"]
+    assert Recommendation(action="approve", reasons=["ok"], confidence=0.9).reasons == ["ok"]
