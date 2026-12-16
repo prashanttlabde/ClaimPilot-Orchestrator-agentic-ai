@@ -8,3 +8,4 @@ pypdf
 pymupdf
 pillow
 python-multipart
+python-dotenv
